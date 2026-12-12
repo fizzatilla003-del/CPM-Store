@@ -24,6 +24,7 @@ const ICONS = {
     settings: '<path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
     camera: '<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/>',
     trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
 };
 
@@ -39,6 +40,9 @@ export const plate = (number) =>
     h('span', { class: 'plate', 'aria-label': `E’lon raqami ${number}` }, h('span', { class: 'plate-region' }, 'CP'), h('span', {}, number));
 
 export const photoUrl = (id) => `/api/photos/${id}`;
+
+export const videoPlayer = (id, props = {}) =>
+    h('video', { class: 'photo', src: `/api/videos/${id}`, controls: true, playsinline: true, preload: 'metadata', ...props });
 
 // A listing without a photo shows an empty parking bay.
 export const photoOrBay = (item, props = {}) =>

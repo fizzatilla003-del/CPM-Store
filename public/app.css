@@ -101,6 +101,9 @@ button { cursor: pointer; }
 /* Home */
 .lot { overflow: hidden; height: 168px; margin-bottom: 20px; border-radius: 12px; background: var(--asphalt); }
 .lot svg { display: block; width: 100%; height: 100%; }
+.lot.banner { display: block; width: 100%; object-fit: cover; }
+.banner-preview .lot { margin-bottom: 8px; }
+.banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .hero { margin-bottom: 24px; }
 .hero h1 { max-width: 18ch; font-size: 30px; font-weight: 600; line-height: 1.12; }
 .hero p { margin-top: 8px; color: var(--secondary); }
@@ -120,6 +123,8 @@ button { cursor: pointer; }
 .card-photo { position: relative; display: block; margin-bottom: 12px; }
 .photo { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; background: var(--raised); object-fit: cover; }
 .few .photo { aspect-ratio: 16 / 10; }
+video.photo { background: #17181a; object-fit: contain; }
+.video-mark { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: rgb(23 24 26 / 0.8); color: #fff; }
 .card-photo .plate { position: absolute; bottom: 8px; left: 8px; }
 .card-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; overflow-wrap: anywhere; }
 .card-price { margin-top: 4px; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -139,6 +144,7 @@ button { cursor: pointer; }
 .gallery-box { position: relative; }
 .gallery { display: flex; gap: 8px; margin: 0 -16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .gallery .photo { flex: none; width: 100%; border-radius: 0; scroll-snap-align: center; }
+.has-video .counter { top: 12px; bottom: auto; } /* Clear of the player's timeline */
 .counter { position: absolute; right: 0; bottom: 12px; padding: 2px 8px; border-radius: 4px; background: rgb(23 24 26 / 0.8); color: #fff; font-size: 14px; font-variant-numeric: tabular-nums; }
 .details { display: grid; gap: 12px; padding: 20px 0 24px; }
 .details h1 { font-size: 28px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
@@ -205,6 +211,8 @@ textarea.input { resize: vertical; }
 .photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .photo-tile { position: relative; aspect-ratio: 4 / 3; }
 .photo-tile.waiting { display: grid; place-items: center; border-radius: 8px; background: var(--raised); color: var(--secondary); font-size: 14px; }
+.photo-tile.video-tile { grid-column: 1 / -1; aspect-ratio: 16 / 9; }
+.video-tile video { height: 100%; aspect-ratio: auto; border-radius: 8px; }
 .photo-pick { width: 100%; height: 100%; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: var(--raised); }
 .photo-pick img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .photo-pick span { position: absolute; bottom: 4px; left: 4px; padding: 0 6px; border-radius: 4px; background: #17181a; color: #fff; font-size: 13px; }

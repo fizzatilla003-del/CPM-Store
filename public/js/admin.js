@@ -1,8 +1,9 @@
-import { api, uploadPhoto } from './api.js';
+import { api, photoFromVideo, uploadPhoto, uploadVideo } from './api.js';
 import { formatPrice, lotNumber } from './format.js';
 import { app, back, go, refreshShop, replace } from './main.js';
+import { banner } from './shop.js';
 import { guardClosing, haptic, openTelegram } from './telegram.js';
-import { ask, h, icon, photoOrBay, photoUrl, plate, timeAgo, toast } from './ui.js';
+import { ask, h, icon, photoOrBay, photoUrl, plate, timeAgo, toast, videoPlayer } from './ui.js';
 
 const MAX_PHOTOS = 6;
 const STATUS = { active: 'Sotuvda', sold: 'Sotilgan', hidden: 'Yashirin' };
@@ -29,6 +30,27 @@ async function attempt(work, success) {
         return false;
     }
 }
+
+function markUnsaved() {
+    if (app.leave) return;
+    guardClosing(true);
+    app.leave = async () => {
+        const leaving = await ask('Saqlanmagan o‘zgarishlar bor', 'Chiqsangiz, kiritganlaringiz yo‘qoladi.', 'Saqlamay chiqish');
+        if (leaving) guardClosing(false);
+        return leaving;
+    };
+}
+
+async function finish(message) {
+    app.leave = null;
+    guardClosing(false);
+    await reload().catch(() => {});
+    haptic('success');
+    toast(message);
+    back();
+}
+
+const field = (label, control, hint) => h('label', { class: 'field' }, h('span', {}, label), control, hint && h('small', {}, hint));
 
 const topbar = (title, ...actions) =>
     h('header', { class: 'topbar' },
@@ -79,6 +101,7 @@ export function adminScreen(view) {
         const count = (key) => items.filter((item) => item.status === key).length;
         return [
             h('button', { class: 'button primary wide', type: 'button', onclick: () => go('edit') }, icon('plus'), 'Yangi e’lon'),
+            h('button', { class: 'button wide', type: 'button', onclick: () => go('design') }, icon('camera'), 'Do‘kon yuqori qismi'),
             choice(Object.entries(STATUS).map(([key, text]) => [key, `${text} ${count(key)}`]), status, (key) => { status = key; replace({ status }); draw(); }, 'Holat'),
             shown.length
                 ? h('ul', { class: 'rows' }, shown.map((item) =>
@@ -156,6 +179,61 @@ export function adminScreen(view) {
     return h('main', { class: 'screen' }, topbar('Boshqaruv'), tabs, body);
 }
 
+// The top of the shop page: name, picture and texts
+
+export function designScreen() {
+    const draft = { ...app.shop.settings };
+    const set = (key, value) => { draft[key] = value; markUnsaved(); };
+    const preview = h('div', { class: 'banner-preview' });
+    const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
+    const save = h('button', { class: 'button primary', form: 'design-form' }, 'Saqlash');
+    const picker = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: pick });
+    const choose = h('button', { class: 'button', type: 'button', onclick: () => picker.click() }, icon('camera'), 'Rasm tanlash');
+
+    function draw() {
+        preview.replaceChildren(banner(draft), h('div', { class: 'banner-actions' }, choose,
+            draft.banner && h('button', { class: 'button', type: 'button', onclick: () => { set('banner', null); draw(); } }, 'Chizilgan parkovka') || ''));
+    }
+    async function pick() {
+        const [file] = picker.files;
+        picker.value = '';
+        if (!file) return;
+        choose.disabled = save.disabled = true;
+        try {
+            set('banner', await uploadPhoto(file));
+            draw();
+        } catch (problem) {
+            toast(problem.message);
+        }
+        choose.disabled = save.disabled = false;
+    }
+    async function submit(event) {
+        event.preventDefault();
+        error.hidden = true;
+        save.disabled = true;
+        try {
+            await api('/admin/settings', { method: 'PATCH', body: draft });
+            await finish('Do‘kon ko‘rinishi yangilandi');
+        } catch (problem) {
+            haptic('error');
+            error.textContent = problem.message;
+            error.hidden = false;
+            save.disabled = false;
+        }
+    }
+    const input = (key, maxlength) => h('input', { class: 'input', value: draft[key], maxlength, autocomplete: 'off', oninput: (event) => set(key, event.target.value) });
+
+    draw();
+    return h('main', { class: 'screen with-bar' }, topbar('Do‘kon yuqori qismi'),
+        h('form', { id: 'design-form', class: 'form', novalidate: true, onsubmit: submit },
+            h('div', { class: 'field' }, h('span', {}, 'Rasm'), preview, picker, h('small', {}, 'Keng rasm yaxshi ko‘rinadi. Chetlari biroz kesilishi mumkin')),
+            field('Do‘kon nomi', input('name', 40), 'Bot salomlashuvida ham shu nom chiqadi'),
+            field('Sarlavha', input('title', 80)),
+            field('Qo‘shimcha matn', input('subtitle', 120), 'Majburiy emas'),
+            error),
+        h('footer', { class: 'bar' }, save));
+}
+
 // Add or edit one listing
 
 export function editScreen({ id }) {
@@ -170,27 +248,11 @@ export function editScreen({ id }) {
         if (id && !saved) return screen.append(h('p', { class: 'empty' }, 'Bu e’lon o‘chirilgan.'));
         const draft = saved
             ? structuredClone(saved)
-            : { name: '', price: '', currency: 'UZS', description: '', categoryId: categories[0].id, status: 'active', photos: [] };
+            : { name: '', price: '', currency: 'UZS', description: '', categoryId: categories[0].id, status: 'active', photos: [], video: null };
         let uploading = 0;
 
-        const touch = () => {
-            if (app.leave) return;
-            guardClosing(true);
-            app.leave = async () => {
-                const leaving = await ask('Saqlanmagan o‘zgarishlar bor', 'Chiqsangiz, kiritganlaringiz yo‘qoladi.', 'Saqlamay chiqish');
-                if (leaving) guardClosing(false);
-                return leaving;
-            };
-        };
+        const touch = markUnsaved;
         const set = (key, value) => { draft[key] = value; touch(); };
-        const finish = async (message) => {
-            app.leave = null;
-            guardClosing(false);
-            await reload().catch(() => {});
-            haptic('success');
-            toast(message);
-            back();
-        };
 
         const photos = h('div', { class: 'photos' });
         const picker = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: addPhotos });
@@ -230,6 +292,42 @@ export function editScreen({ id }) {
             save.disabled = uploading > 0;
         }
 
+        const video = h('div', { class: 'photos' });
+        const videoPicker = h('input', { type: 'file', accept: 'video/*', hidden: true, onchange: addVideo });
+        async function addVideo() {
+            const [file] = videoPicker.files;
+            videoPicker.value = '';
+            if (!file) return;
+            touch();
+            uploading++;
+            const status = h('div', { class: 'photo-tile waiting', role: 'status' }, 'Yuklanmoqda');
+            video.replaceChildren(status);
+            drawPhotos();
+            try {
+                draft.video = await uploadVideo(file, (percent) => { status.textContent = `Yuklanmoqda ${percent}%`; });
+                if (!draft.photos.length) {
+                    const photo = await photoFromVideo(file);
+                    if (photo) draft.photos.push(photo);
+                }
+            } catch (error) {
+                haptic('error');
+                toast(error.message);
+            }
+            uploading--;
+            drawVideo();
+            drawPhotos();
+        }
+        function drawVideo() {
+            video.replaceChildren(draft.video
+                ? h('div', { class: 'photo-tile video-tile' },
+                    videoPlayer(draft.video),
+                    h('button', {
+                        type: 'button', class: 'photo-remove', 'aria-label': 'Videoni olib tashlash',
+                        onclick: () => { draft.video = null; touch(); drawVideo(); },
+                    }, icon('close', 16)))
+                : h('button', { type: 'button', class: 'photo-add', onclick: () => videoPicker.click() }, icon('video', 20), 'Video qo‘shish'));
+        }
+
         const priceText = (value) => {
             const [whole, ...rest] = value.replaceAll(',', '.').replace(/[^\d.]/g, '').split('.');
             return whole.replace(/\B(?=(\d{3})+$)/g, ' ') + (rest.length ? `.${rest.join('').slice(0, 2)}` : '');
@@ -256,23 +354,24 @@ export function editScreen({ id }) {
             }
         }
         async function remove() {
-            if (!(await ask(`“${saved.name}” o‘chirilsinmi?`, 'E’lon va rasmlari butunlay o‘chadi. Vaqtincha olib turish uchun “Yashirin” holatini tanlang.', 'O‘chirish'))) return;
+            if (!(await ask(`“${saved.name}” o‘chirilsinmi?`, 'E’lon, rasmlari va videosi butunlay o‘chadi. Vaqtincha olib turish uchun “Yashirin” holatini tanlang.', 'O‘chirish'))) return;
             await attempt(async () => {
                 await api(`/admin/items/${saved.id}`, { method: 'DELETE' });
                 await finish('E’lon o‘chirildi');
             });
         }
 
-        const field = (label, control, hint) => h('label', { class: 'field' }, h('span', {}, label), control, hint && h('small', {}, hint));
         const category = h('select', { class: 'input', onchange: (event) => set('categoryId', Number(event.target.value)) },
             categories.map((entry) => h('option', { value: entry.id }, entry.name)));
         category.value = draft.categoryId;
 
         drawPhotos();
+        drawVideo();
         screen.append(
             h('form', { id: 'item-form', class: 'form', novalidate: true, onsubmit: submit },
                 saved && h('div', { class: 'form-lot' }, plate(lotNumber(saved.id)), h('span', { class: 'muted' }, 'Xaridorlar shu raqam bilan yozadi')),
                 h('div', { class: 'field' }, h('span', {}, 'Rasmlar'), photos, picker, h('small', {}, `${MAX_PHOTOS} tagacha. Asosiy qilish uchun rasmni bosing`)),
+                h('div', { class: 'field' }, h('span', {}, 'Video'), video, videoPicker, h('small', {}, 'Bitta video, 50 MB gacha. Majburiy emas')),
                 field('Nomi', h('input', { class: 'input', value: draft.name, maxlength: 80, placeholder: 'BMW M5 F90', autocomplete: 'off', oninput: (event) => set('name', event.target.value) })),
                 h('div', { class: 'price-fields' },
                     field('Narxi', h('input', {

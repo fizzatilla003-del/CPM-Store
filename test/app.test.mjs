@@ -50,7 +50,7 @@ const buttons = (message) => message.reply_markup.inline_keyboard.flat();
 
 test('every admin route is closed to everyone except the admin', async () => {
     const routes = [['GET', '/admin/state'], ['POST', '/admin/items'], ['PATCH', '/admin/items/1'], ['DELETE', '/admin/items/1'], ['POST', '/admin/photos'],
-        ['POST', '/admin/categories'], ['PATCH', '/admin/categories/1'], ['DELETE', '/admin/categories/1'], ['PATCH', '/admin/leads/1']];
+        ['POST', '/admin/categories'], ['PATCH', '/admin/categories/1'], ['DELETE', '/admin/categories/1'], ['PATCH', '/admin/leads/1'], ['PATCH', '/admin/settings'], ['POST', '/admin/videos']];
     for (const [method, url] of routes) {
         const body = method === 'GET' ? undefined : CAR;
         assert.equal((await call(method, url, { body })).status, 401, `${method} ${url} anonymous`);
@@ -108,6 +108,59 @@ test('photos are checked by content and removed with the listing', async () => {
     assert.equal((await call('GET', `/photos/${id}`)).status, 404);
 });
 
+test('the top of the shop can be changed, and the old picture is removed', async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const settings = async () => (await call('GET', '/shop')).data.settings;
+    const patch = (body) => call('PATCH', '/admin/settings', { as: ADMIN, body });
+    assert.equal((await settings()).name, 'Car Parking Bozor');
+    const { id } = (await call('POST', '/admin/photos', { as: ADMIN, raw: jpeg })).data;
+    assert.equal((await patch({ name: 'CPM <Store>', subtitle: '', banner: id })).status, 200);
+    assert.deepEqual(await settings(), { name: 'CPM <Store>', title: 'Car Parking uchun mashina va akkauntlar', subtitle: '', banner: id });
+    assert.match((await say(BUYER, '/start')).text, /CPM &lt;Store&gt;/);
+    for (const bad of [{ name: ' ' }, { title: '' }, { banner: '../x' }]) assert.equal((await patch(bad)).status, 400);
+    await patch({ banner: null });
+    assert.equal((await call('GET', `/photos/${id}`)).status, 404);
+});
+
+test('video: uploaded in parts, played by range, removed with the listing', async () => {
+    const PART = 3 * 1024 * 1024;
+    const size = PART + 1000;
+    const bytes = new Uint8Array(size).map((_, index) => index % 251);
+    bytes.set(Buffer.from('ftyp'), 4);
+    const start = (as, total = size) => call('POST', `/admin/videos?size=${total}`, { as, raw: bytes.slice(0, PART) });
+    assert.equal((await start(BUYER)).status, 403);
+    assert.equal((await start(ADMIN, 60 * 1024 * 1024)).status, 413);
+    assert.equal((await call('POST', '/admin/videos?size=6', { as: ADMIN, raw: '<html>' })).status, 400);
+    const { id } = (await start(ADMIN)).data;
+    assert.equal((await call('POST', `/admin/videos/${id}/1`, { as: BUYER, raw: bytes.slice(PART) })).status, 403);
+    assert.equal((await call('POST', `/admin/videos/${id}/1`, { as: ADMIN, raw: bytes.slice(PART, -1) })).status, 400);
+    assert.equal((await call('POST', `/admin/videos/${id}/2`, { as: ADMIN, raw: bytes.slice(PART) })).status, 400);
+    assert.equal((await call('POST', `/admin/videos/${id}/1`, { as: ADMIN, raw: bytes.slice(PART) })).status, 200);
+
+    const full = await call('GET', `/videos/${id}`);
+    assert.equal(full.type, 'video/mp4');
+    assert.deepEqual(Buffer.from(full.data), Buffer.from(bytes));
+    const range = async (value) => {
+        const response = await app(new Request(`https://shop.test/api/videos/${id}`, { headers: { range: `bytes=${value}` } }));
+        return { status: response.status, range: response.headers.get('content-range'), data: Buffer.from(await response.arrayBuffer()) };
+    };
+    for (const [asked, first, last] of [['0-1', 0, 1], ['0-', 0, PART - 1], [`${PART - 5}-${PART + 5}`, PART - 5, PART - 1], [`${PART}-`, PART, size - 1], ['-10', size - 10, size - 1]]) {
+        const part = await range(asked);
+        assert.equal(part.status, 206);
+        assert.equal(part.range, `bytes ${first}-${last}/${size}`);
+        assert.deepEqual(part.data, Buffer.from(bytes.slice(first, last + 1)));
+    }
+    assert.equal((await range(`${size}-`)).status, 416);
+
+    assert.equal((await call('POST', '/admin/items', { as: ADMIN, body: { ...CAR, video: '../x' } })).status, 400);
+    await add({ video: id });
+    assert.ok(buttons(await say(BUYER, '/start item_1')).some((entry) => entry.text.includes('Video')));
+    await call('PATCH', '/admin/items/1', { as: ADMIN, body: { status: 'sold' } });
+    assert.equal((await range('0-1')).status, 206);
+    await call('PATCH', '/admin/items/1', { as: ADMIN, body: { video: null } });
+    assert.equal((await range('0-1')).status, 404);
+});
+
 test('categories: no duplicates, and one with listings cannot be deleted', async () => {
     await add();
     assert.equal((await call('DELETE', '/admin/categories/1', { as: ADMIN })).status, 400);
@@ -135,8 +188,10 @@ test('the webhook only accepts Telegram', async () => {
 test('bot: start, menu, item and search', async () => {
     await add();
     await add({ name: 'Yashirin Supra', status: 'hidden' });
-    assert.ok(!buttons(await say(BUYER, '/start')).some((entry) => entry.text === 'Boshqaruv paneli'));
-    assert.equal(buttons(await say(ADMIN, '/start'))[0].text, 'Boshqaruv paneli');
+    assert.ok(!buttons(await say(BUYER, '/start')).some((entry) => entry.text.includes('Boshqaruv paneli')));
+    const home = await say(ADMIN, '/start');
+    assert.match(buttons(home)[0].text, /Boshqaruv paneli/);
+    assert.ok(home.text.includes(`<a href="${env.APP_URL}">`));
     assert.deepEqual(buttons(await say(BUYER, '/menu')).map((entry) => entry.callback_data), ['cat:1:0', 'home']);
 
     await press(BUYER, 'cat:1:0');

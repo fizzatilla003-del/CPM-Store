@@ -16,10 +16,22 @@ const CATALOG = {
     ],
     items: [],
 };
+// The top of the shop page. Without a banner photo the drawn parking lot is shown.
+const SETTINGS = {
+    name: 'Car Parking Bozor',
+    title: 'Car Parking uchun mashina va akkauntlar',
+    subtitle: 'Tanlang, narxini ko‘ring, adminga yozing',
+    banner: null,
+};
 const LEADS = { nextId: 1, leads: [] };
 const STATUSES = ['active', 'sold', 'hidden'];
 const MAX_PHOTOS = 6;
 const MAX_LEADS = 300;
+// A video is stored in parts, because one Netlify request can carry only about 6 MB.
+// Its size and format are part of its id, so nothing else has to be stored about it.
+export const VIDEO_PART = 3 * 1024 * 1024;
+const MAX_VIDEO = 50 * 1024 * 1024;
+const VIDEO_ID = /^[0-9a-f-]{36}\.([1-9]\d{0,8})\.(mp4|webm)$/;
 const HOUR = 60 * 60 * 1000;
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -37,7 +49,21 @@ function parseItem(input, catalog) {
     const photos = Array.isArray(input.photos) ? input.photos : [];
     if (photos.length > MAX_PHOTOS) throw new UserError(`Ko‘pi bilan ${MAX_PHOTOS} ta rasm`);
     if (!photos.every((id) => /^[0-9a-f-]{36}$/.test(id))) throw new UserError('Rasm noto‘g‘ri');
-    return { name, price, currency: input.currency, description, categoryId: input.categoryId, status: input.status, photos };
+    const video = input.video || null;
+    if (video && !VIDEO_ID.test(video)) throw new UserError('Video noto‘g‘ri');
+    return { name, price, currency: input.currency, description, categoryId: input.categoryId, status: input.status, photos, video };
+}
+
+function parseSettings(input) {
+    const name = text(input.name);
+    if (!name || name.length > 40) throw new UserError('Do‘kon nomini kiriting (40 belgigacha)');
+    const title = text(input.title);
+    if (!title || title.length > 80) throw new UserError('Sarlavhani kiriting (80 belgigacha)');
+    const subtitle = text(input.subtitle);
+    if (subtitle.length > 120) throw new UserError('Qo‘shimcha matn 120 belgidan oshmasin');
+    const banner = input.banner || null;
+    if (banner && !/^[0-9a-f-]{36}$/.test(banner)) throw new UserError('Rasm noto‘g‘ri');
+    return { name, title, subtitle, banner };
 }
 
 function imageType(bytes) {
@@ -46,6 +72,20 @@ function imageType(bytes) {
     if (head.toString('latin1', 1, 4) === 'PNG') return 'image/png';
     if (head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
     return null;
+}
+
+function videoFormat(bytes) {
+    const head = Buffer.from(bytes.slice(0, 12));
+    if (head.toString('latin1', 4, 8) === 'ftyp') return 'mp4'; // iPhone .mov files too
+    if (head.toString('hex', 0, 4) === '1a45dfa3') return 'webm';
+    return null;
+}
+
+function parseVideoId(id) {
+    const match = VIDEO_ID.exec(id);
+    if (!match) throw new UserError('Video topilmadi', 404);
+    const size = Number(match[1]);
+    return { size, type: `video/${match[2]}`, parts: Math.ceil(size / VIDEO_PART) };
 }
 
 const byNewest = (a, b) => (a.status === 'sold') - (b.status === 'sold') || b.id - a.id;
@@ -72,13 +112,31 @@ export function createShop(storage) {
         if (taken) throw new UserError('Bunday bo‘lim bor');
         return name;
     };
+    const deleteVideo = (id) =>
+        id && Promise.allSettled(Array.from({ length: parseVideoId(id).parts }, (_, part) => storage.deleteFile(`video/${id}/${part}`)));
+    const saveVideoPart = async (id, part, bytes) => {
+        const { size, type, parts } = parseVideoId(id);
+        const expected = part === parts - 1 ? size - part * VIDEO_PART : VIDEO_PART;
+        if (part >= parts || bytes.byteLength !== expected) throw new UserError('Video to‘liq yuklanmadi. Qayta urinib ko‘ring');
+        await storage.putFile(`video/${id}/${part}`, bytes, type);
+    };
     const deletePhotos = (ids) => Promise.allSettled(ids.map((id) => storage.deleteFile(`photo/${id}`)));
 
     return {
         async view({ all = false } = {}) {
             const data = await catalog();
             const items = data.items.filter((item) => all || item.status !== 'hidden').sort(byNewest);
-            return { categories: data.categories, items };
+            return { categories: data.categories, items, settings: { ...SETTINGS, ...data.settings } };
+        },
+
+        async updateSettings(input) {
+            const { settings, old } = await change((data) => {
+                const before = { ...SETTINGS, ...data.settings };
+                data.settings = parseSettings({ ...before, ...input });
+                return { settings: data.settings, old: before.banner !== data.settings.banner && before.banner };
+            });
+            if (old) await deletePhotos([old]);
+            return settings;
         },
 
         async item(id, { all = false } = {}) {
@@ -95,13 +153,14 @@ export function createShop(storage) {
             }),
 
         async updateItem(id, input) {
-            const { item, removed } = await change((data) => {
+            const { item, removed, oldVideo } = await change((data) => {
                 const found = findItem(data, id);
-                const before = found.photos;
+                const { photos: before, video } = found;
                 Object.assign(found, parseItem({ ...found, ...input }, data));
-                return { item: found, removed: before.filter((photo) => !found.photos.includes(photo)) };
+                return { item: found, removed: before.filter((photo) => !found.photos.includes(photo)), oldVideo: video !== found.video && video };
             });
             await deletePhotos(removed);
+            await deleteVideo(oldVideo);
             return item;
         },
 
@@ -112,6 +171,7 @@ export function createShop(storage) {
                 return found;
             });
             await deletePhotos(item.photos);
+            await deleteVideo(item.video);
         },
 
         createCategory: (input) =>
@@ -147,6 +207,24 @@ export function createShop(storage) {
         },
 
         photo: (id) => storage.getFile(`photo/${id}`),
+
+        // The first part creates the video; the rest are added with saveVideoPart.
+        async startVideo(size, bytes) {
+            if (!Number.isSafeInteger(size) || size < 1) throw new UserError('Video noto‘g‘ri');
+            if (size > MAX_VIDEO) throw new UserError('Video 50 MB dan katta bo‘lmasin', 413);
+            const format = videoFormat(bytes);
+            if (!format) throw new UserError('Faqat MP4, MOV yoki WEBM video');
+            const id = `${crypto.randomUUID()}.${size}.${format}`;
+            await saveVideoPart(id, 0, bytes);
+            return id;
+        },
+        saveVideoPart,
+        videoInfo: parseVideoId,
+        async videoPart(id, part) {
+            const file = await storage.getFile(`video/${id}/${part}`);
+            if (!file) throw new UserError('Video topilmadi', 404);
+            return new Uint8Array(file.bytes);
+        },
 
         // A lead is a buyer who pressed "write to admin". Repeats within an hour are the same lead.
         addLead: (user, item) =>

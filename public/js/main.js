@@ -1,11 +1,11 @@
-import { adminScreen, editScreen } from './admin.js';
+import { adminScreen, designScreen, editScreen } from './admin.js';
 import { api } from './api.js';
 import { homeScreen, itemScreen } from './shop.js';
 import { setBackButton, start, startParam } from './telegram.js';
 import { h } from './ui.js';
 
 const root = document.getElementById('app');
-const screens = { home: homeScreen, item: itemScreen, admin: adminScreen, edit: editScreen };
+const screens = { home: homeScreen, item: itemScreen, admin: adminScreen, edit: editScreen, design: designScreen };
 
 // Shared state. `leave` lets a screen ask before its unsaved changes are lost.
 export const app = { shop: null, admin: null, homeFilter: { category: 0, query: '' }, leave: null };
@@ -34,7 +34,7 @@ export async function back() {
 
 export function render() {
     const view = current();
-    const isAdminView = view.name === 'admin' || view.name === 'edit';
+    const isAdminView = ['admin', 'edit', 'design'].includes(view.name);
     const name = isAdminView && !app.shop.isAdmin ? 'home' : view.name;
     root.replaceChildren(screens[name](view));
     root.dataset.screen = name;
@@ -44,6 +44,7 @@ export function render() {
 
 export async function refreshShop() {
     app.shop = await api('/shop');
+    document.title = app.shop.settings.name;
 }
 
 // Links from the bot: ?item=12, ?view=admin, ?view=leads, ?view=edit&item=12, or startapp=item_12.
