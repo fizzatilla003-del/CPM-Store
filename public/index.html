@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Car Parking Bozor</title>
+    <meta name="description" content="Car Parking uchun mashina va akkauntlar, narxlari bilan">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/barlow-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/app.css">
+    <!-- Telegram's own script, served from here because telegram.org sometimes stalls and blocks the page. -->
+    <script src="/js/telegram-web-app.js"></script>
+    <script>
+        // Set before the first paint, so the page does not flash in the wrong theme.
+        (() => {
+            const app = Telegram.WebApp;
+            const dark = app.initData ? app.colorScheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        })();
+    </script>
+    <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+    <div id="app"><div class="loading" role="status" aria-label="Yuklanmoqda"><i></i><i></i><i></i></div></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>Do‘konni ko‘rish uchun JavaScript kerak.</noscript>
+</body>
+</html>

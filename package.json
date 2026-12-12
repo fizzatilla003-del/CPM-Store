@@ -1,0 +1,13 @@
+{
+  "name": "car-parking-bozor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=.env scripts/dev.mjs",
+    "test": "node --test",
+    "setup-bot": "node --env-file=.env scripts/setup-bot.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13"
+  }
+}
